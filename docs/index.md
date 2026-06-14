@@ -23,55 +23,87 @@ to get these projects running on your machine.
 
 ### Dataset
 
-Describe the dataset used by your Kafka producer.
+This project uses `data/sales.csv` as the source dataset for the Kafka producer.
+Each row represents one sales transaction. The records include fields such as
+`order_id`, `customer_id`, `datetime`, `region_id`, `product_id`, `quantity`,
+`unit_price`, `currency_code`, `payment_method`, `device_type`,
+`referral_source`, and customer-related values.
 
-Include:
-
-- the name of the dataset file
-- what kind of records it contains
-- which fields are included in each record
-- whether you used the original sales dataset or modified it
+The project also uses lookup CSV files for reference data, including
+`data/regions.csv`, `data/products.csv`, `data/currencies.csv`, and
+`data/discount_codes.csv`. These files support validation and enrichment before
+records are written to the final outputs.
 
 ### Kafka Messages
 
-Describe the messages sent through Kafka.
+The producer reads sales rows from `data/sales.csv`, validates each row, and
+sends valid sales records to Kafka as JSON messages. The Kafka topic used for
+this project is `streaming-05-storage-case`.
 
-Include:
-
-- what your producer sends
-- which Kafka topic you used
-- what message key you used, if any
-- whether you changed the message fields
+The message key is the `region_id`, which keeps sales from the same region
+grouped by key. Invalid producer-side records are written to
+`data/output/producer_rejected_sales.csv` instead of being sent to Kafka.
 
 ### Consumer Processing
 
-Describe what your consumer receives and does with each message.
+The consumer reads sales messages from Kafka, validates required fields, enriches
+valid messages with derived values, and updates running sales statistics. It
+logs each message, the calculated subtotal, tax amount, total, running total,
+average sale, minimum sale, and maximum sale.
 
-Include:
-
-- what your consumer receives from Kafka
-- how many messages it consumes
-- what it logs or prints
-- if it writes records to a CSV file
-- if it processes or filters selected fields (be specific)
+Accepted records are written to `data/output/consumed_sales.csv` and to the
+DuckDB database at `data/output/sales.duckdb`. DuckDB stores valid records in
+`consumed_valid_sales` and rejected records in `consumed_rejected_sales`.
 
 ### Experiments
 
-Describe the small technical changes you made.
+For the DuckDB viewing step, `src/streaming/view_duckdb_reed.py` connects to
+`data/output/sales.duckdb`, shows the available tables, and displays both the
+rejected and valid sales tables.
 
-Include at least one Phase 4 change and one Phase 5 application.
+The `analytics()` function was updated to loop through a list of selected
+columns and show counts for each value:
+
+```python
+columns = ["region_id", "currency_code", "payment_method"]
+for column in columns:
+    con.sql(
+        f"""
+        SELECT {column}, COUNT(*) AS count
+        FROM consumed_valid_sales
+        GROUP BY {column}
+        ORDER BY count DESC;
+        """
+    ).show()
+```
+
+This change avoids repeating nearly identical SQL statements. The loop uses
+known column names from a hardcoded list because SQL parameters can safely pass
+values, but they cannot replace SQL identifiers such as column names.
 
 ### Results
 
-Describe what happened when you ran the producer and consumer.
+When the producer and consumer run successfully, the project creates a local
+streaming pipeline from CSV data to Kafka and then to stored outputs. The
+consumer writes accepted sales records to CSV and DuckDB, and logs summary
+statistics for the consumed messages.
+
+Running `view_duckdb_reed.py` after the producer and consumer have finished
+shows the DuckDB tables and prints count summaries for:
+
+- `region_id`
+- `currency_code`
+- `payment_method`
 
 ### Interpretation
 
-Explain what the Kafka streaming workflow showed you.
+The workflow shows how sales transactions can move through a streaming system in
+small, observable steps. Kafka handles the message stream, the consumer validates
+and enriches each message, CSV files provide portable output, and DuckDB makes
+the consumed records queryable with SQL.
 
-Include:
-
-- what changed from the original example
-- what you learned from watching messages move through Kafka
-- what the stream could tell a business or organization
-- what business intelligence was gained from the consumed messages
+The DuckDB analytics loop adds a simple business intelligence layer. Counts by
+region show where sales activity is coming from, counts by currency show which
+markets are represented, and counts by payment method show how customers are
+paying. These summaries make the stored stream easier to inspect after the run
+and provide a foundation for additional reporting.
