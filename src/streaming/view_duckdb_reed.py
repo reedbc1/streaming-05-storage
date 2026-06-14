@@ -15,12 +15,41 @@ DATA_DIR: Final[Path] = ROOT_DIR / "data"
 OUTPUT_DIR: Final[Path] = DATA_DIR / "output"
 OUTPUT_DB: Final[Path] = OUTPUT_DIR / "sales.duckdb"
 
-con = duckdb.connect(OUTPUT_DB)
 
-con.sql("SHOW TABLES").show()
+def create_connection():
+    """Create connection to database."""
+    return duckdb.connect(OUTPUT_DB)
 
-con.sql("SELECT * FROM consumed_rejected_sales").show()
 
-con.sql("SELECT * FROM consumed_valid_sales").show()
+def show_tables(con):
+    """Show names of tables and show rows in each table."""
+    con.sql("SHOW TABLES").show()
+    con.sql("SELECT * FROM consumed_rejected_sales").show()
+    con.sql("SELECT * FROM consumed_valid_sales").show()
 
-con.close()
+
+def analytics(con):
+    """Perform SQL queries for analytics on consumed_valid_sales table."""
+    # show count by region_id, currency_code, and payment_method
+    columns = ["region_id", "currency_code", "payment_method"]
+    for column in columns:
+        con.sql(
+            f"""
+            SELECT {column}, COUNT(*) AS count
+            FROM consumed_valid_sales
+            GROUP BY {column}
+            ORDER BY count DESC;
+            """
+        ).show()
+
+
+def main():
+    """Putting it all together."""
+    con = create_connection()
+    show_tables(con)
+    analytics(con)
+    con.close()
+
+
+if __name__ == "__main__":
+    main()
